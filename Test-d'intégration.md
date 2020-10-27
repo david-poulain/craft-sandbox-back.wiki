@@ -5,3 +5,6 @@ On utilise MockMVC dans le projet.
 
 https://dzone.com/articles/learn-how-to-use-junit-5-to-test-your-spring-boot
 https://developer.okta.com/blog/2019/03/28/test-java-spring-boot-junit5
+
+
+Afin de séparer les tests d'integration des test unitaires il faut utiliser le plugin maven failsafe.
