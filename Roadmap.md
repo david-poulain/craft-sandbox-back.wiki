@@ -16,6 +16,10 @@ Back :
 - creation d'une base h2.
 - creation d'une base post-gre.
 - utilisation de flyway.
+- design for failure
+   - spring boot exception
+   - Response code
+- REST API
 
 Sécurité:
 - identification.
