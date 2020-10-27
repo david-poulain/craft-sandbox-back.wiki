@@ -14,6 +14,6 @@
 
 Notes : 
 - J'enlève certains fichiers/dossiers autogénérés pour maven : .mvn, mvnw.cmd, mvnw
-- Le projet est créé pour dépendre du parent Spring Boot, je supprime le parent et renseigne les versions des dépendance Spring Boot.
+- Le projet est créé pour dépendre du parent Spring Boot (cela peut ne pas être pratique si on a besoin de mettre un pom parent corporate, réfléchir comment le supprimer)
 - Set up plaform encoding to UTF8. 
 - Set up compiler version to java 11. (faire des tests pour savoir s'il vaut mieux utiliser les propriétés ou la def de plugin. Je veux que mon IDE choisisse seul la bonne configuration à partir du maven.)
