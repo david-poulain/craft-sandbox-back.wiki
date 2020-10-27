@@ -7,6 +7,7 @@ Back :
 - test unitaire : (pas d'idée pour l'instant mais il en faudrait au moins un pour valider le procès, usage d'assert J).
 - test d'intégration : add and list users
 - creation d'une API user.
+- sonar.
 - utilisation de swagger.
 - utilisation de Postman.
 - hooks git.
