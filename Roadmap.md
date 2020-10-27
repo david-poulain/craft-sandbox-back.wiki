@@ -13,8 +13,10 @@ Back :
 - hooks git.
 - build/test avec github.
 - deploy avec github.
-- creation d'une base h2.
-- creation d'une base post-gre.
+- base de données:
+    - creation d'une base h2.
+    - creation d'une base post-gre.
+    - gestion des profils
 - utilisation de flyway.
 - design for failure
    - spring boot exception
