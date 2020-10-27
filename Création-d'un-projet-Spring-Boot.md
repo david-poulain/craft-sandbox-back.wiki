@@ -6,7 +6,14 @@
   * Group : com.wyn (wyn : what you need)
   * Artifact: craft-sandbox-back
   * Name: craft-sandbox-back
-  * Description: Sandbox pour illustrer les principes crafts sur une application Java back
+  * Description: A Spring Boot application to illustrate craft methods.
+  * Package name: com.wyn.craftsandbox.back
 * Packaging : war (le package contient toute l'application web, prête à être déployée)
 * Java 11 (version de java par défaut à l'heure où j'écris)
 * Aucune dépendance pour l'instant, elles seront ajoutées au besoin et à la main plus tard.
+
+Notes : 
+- J'enlève certains fichiers/dossiers autogénérés pour maven : .mvn, mvnw.cmd, mvnw
+- Le projet est créé pour dépendre du parent Spring Boot, je supprime le parent et renseigne les versions des dépendance Spring Boot.
+- Set up plaform encoding to UTF8. 
+- Set up compiler version to java 11. (faire des tests pour savoir s'il vaut mieux utiliser les propriétés ou la def de plugin. Je veux que mon IDE choisisse seul la bonne configuration à partir du maven.)
