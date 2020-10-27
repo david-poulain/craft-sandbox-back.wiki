@@ -1,0 +1,7 @@
+Les tests d'intégration sont essentiels pour tester que la configuration de vos différentes beans et leur intégration dans le framework spring est correcte.
+
+On peut utiliser deux approches : TestRestTemplate (avec serveur) vs MockMVC (sans serveur). see https://spring.io/guides/gs/testing-web/
+On utilise MockMVC dans le projet.
+
+https://dzone.com/articles/learn-how-to-use-junit-5-to-test-your-spring-boot
+https://developer.okta.com/blog/2019/03/28/test-java-spring-boot-junit5
