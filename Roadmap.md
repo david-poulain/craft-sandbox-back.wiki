@@ -51,3 +51,6 @@ Bout en bout.
 - creation du repo.
 - creation d'un test selenium.
 - test end to end sur la feature add / list user.
+
+AWS
+- Deployer l'application 3tiers sur AWS.
