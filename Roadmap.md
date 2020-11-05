@@ -19,7 +19,7 @@ Back :
     - gestion des profils
 - utilisation de flyway.
 - design for failure
-   - spring boot exception
+   - spring boot exception handler
    - Response code
 - REST API
 
