@@ -8,3 +8,8 @@ https://developer.okta.com/blog/2019/03/28/test-java-spring-boot-junit5
 
 
 Afin de séparer les tests d'integration des test unitaires il faut utiliser le plugin maven failsafe.
+
+Les tests d'intégrations utilisant des bases embeded (ex:h2) devraient être indépendant, il faut utiliser
+@DirtiesContext avec les différents classMode
+
+https://www.baeldung.com/spring-dirtiescontext
