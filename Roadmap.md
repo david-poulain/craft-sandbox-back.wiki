@@ -2,7 +2,7 @@ Projet craft-sandbox :
 Une application très simple qui expose les bonnes pratiques de craft autour d'un fonctionnel simple (gestion d'utilisateur).
 
 Back :
-- creation du repo.
+- -creation du repo.-
 - creation d'une application spring-boot.
 - test unitaire : (pas d'idée pour l'instant mais il en faudrait au moins un pour valider le procès, usage d'assert J).
 - test d'intégration : add and list users
