@@ -30,22 +30,6 @@ Documentation.
 - suivit de l'activité et note.
 - creation documentation avec asccidoc.
 
-Front:
-- creation du repo.
-- creation d'une application angular.
-- creation d'une page avec ajout utilisateur.
-- creation d'une page avec supression utilisateur.
-- creation d'une page material avec list.
-- limitation de l'accès au page.
-- build/test avec github.
-- deploy avec github.
-- intercepteur pour page d'erreur.
-- creation du multilangue.
-- resize pour version mobile. (outils ?)
-- theme
-- utilisation des outils accésibilité.
-- utilisation d'un proxy pour front standalone
-
 Bout en bout.
 - creation du repo.
 - creation d'un test selenium.
