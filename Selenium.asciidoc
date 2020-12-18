@@ -1,0 +1,73 @@
+package com.bnpparibas.fit.pact.bookstore.e2e.components;
+
+import org.openqa.selenium.By;
+import org.openqa.selenium.WebDriver;
+import org.openqa.selenium.WebElement;
+import org.openqa.selenium.support.ui.ExpectedConditions;
+import org.openqa.selenium.support.ui.WebDriverWait;
+
+public abstract class NavigableElement {
+    protected final WebDriver driver;
+    protected final WebDriverWait wait;
+
+    public NavigableElement(final WebDriver driver) {
+        this.driver = driver;
+        this.wait = new WebDriverWait(driver, 20);
+    }
+
+    protected void clickById(final String id) {
+        WebElement element = wait.until(ExpectedConditions.elementToBeClickable(By.id(id)));
+        element.click();
+    }
+}
+
+package com.bnpparibas.fit.pact.bookstore.e2e;
+
+import com.bnpparibas.fit.pact.bookstore.e2e.components.BookStockListComponent;
+import com.bnpparibas.fit.pact.bookstore.e2e.components.BookStockListDialog;
+import com.bnpparibas.fit.pact.bookstore.e2e.pages.*;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.openqa.selenium.WebDriver;
+import org.openqa.selenium.edge.EdgeDriver;
+
+import java.util.concurrent.TimeUnit;
+
+public abstract class AbstractAcceptanceTest {
+    public static final String APPLICATION_URL = "http://localhost:4200";
+
+    protected WebDriver driver;
+    protected LoginPage loginPage;
+    protected HomePage homePage;
+    protected BorrowPage borrowPage;
+    protected ReturnPage returnPage;
+    protected StockListPage stockListPage;
+    protected HeaderMenu headerMenu;
+
+    @BeforeEach
+    public void setup() {
+//        System.setProperty("webdriver.chrome.driver", "chromedriver_83.0.4103.39.exe");
+        // this.driver = new ChromeDriver();
+        this.driver = new EdgeDriver();
+        this.driver.manage().window().maximize();
+
+        this.driver.manage().timeouts().implicitlyWait(10, TimeUnit.SECONDS);
+
+        BookStockListComponent bookStockList = new BookStockListComponent(driver);
+        BookStockListDialog bookStockListDialog = new BookStockListDialog(driver, bookStockList);
+        this.homePage = new HomePage(driver);
+        this.loginPage = new LoginPage(driver);
+        this.borrowPage = new BorrowPage(driver, bookStockListDialog);
+        this.returnPage = new ReturnPage(driver, bookStockListDialog);
+        this.stockListPage = new StockListPage(driver, bookStockList);
+        this.headerMenu = new HeaderMenu(driver);
+
+        this.driver.get(APPLICATION_URL);
+    }
+
+    @AfterEach
+    public void tearDown() {
+        driver.quit();
+    }
+}
+
