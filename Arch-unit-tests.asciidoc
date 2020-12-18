@@ -1,0 +1,575 @@
+// This is an idea of arch unit tests
+
+package com.bnpparibas.fit.pact.bookstore.archtest;
+
+import com.bnpparibas.sit.pact.annotations.commons.DataTransfertObject;
+import com.bnpparibas.sit.pact.annotations.ddd.DDD;
+import com.bnpparibas.sit.pact.annotations.designpatterns.DesignPatterns;
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaAnnotation;
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.library.GeneralCodingRules;
+import com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;
+import org.apache.maven.model.Dependency;
+import org.apache.maven.model.Model;
+import org.codehaus.plexus.util.xml.pull.XmlPullParserException;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.runner.RunWith;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
+
+import static com.bnpparibas.fit.pact.bookstore.archtest.STABackCompliancyUtils.*;
+import static com.tngtech.archunit.base.DescribedPredicate.not;
+import static com.tngtech.archunit.core.domain.JavaModifier.FINAL;
+import static com.tngtech.archunit.core.domain.JavaModifier.STATIC;
+import static com.tngtech.archunit.core.domain.properties.HasModifiers.Predicates.modifier;
+import static com.tngtech.archunit.lang.conditions.ArchConditions.never;
+import static com.tngtech.archunit.lang.conditions.ArchPredicates.have;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.*;
+import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+import static java.util.AbstractMap.SimpleEntry;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.junit.jupiter.api.Assertions.assertAll;
+
+@DisplayName("Tests for STA Back compliance")
+public class STABackCompliancyTest {
+
+    private static final String projectPackage = "com.bnpparibas.fit.pact.bookstore";
+    private static final int MAX_CLASSES_ALLOWED = 20;
+
+    private static JavaClasses allClasses;
+    private static JavaClasses testClasses;
+
+    private static String applicationName;
+
+    @BeforeAll
+    public static void setUp() throws IOException, XmlPullParserException {
+        allClasses = new ClassFileImporter()
+                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                .importPackages(projectPackage);
+
+        testClasses = new ClassFileImporter()
+                .withImportOption(location -> {
+                    for (Pattern pattern : TEST_PATTERNS) {
+                        if (location.matches(pattern)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                })
+                .importPath("../");
+
+        String groupId = readPom(POM_PARENT).getGroupId();
+        applicationName = groupId.substring((groupId.lastIndexOf('.') + 1));
+    }
+
+    /**************** LAYERED ARCHITECTURE ****************/
+
+    // Rule 1: L’application Back sera structurée en 4 couches : Exposition , Application, Domain et infrastructure
+    // Rule 8: Le nom de la couche exposition est [nom de l’application]-exposition
+    // Rule 12: Le nom de la couche application est [nom de l’application]-application
+    // Rule 18: Le nom de la couche domain est [nom de l’application]-domain
+    // Rule 31: Le nom de la couche infrastructure est [nom de l’application]-infrastructure
+    @Test
+    @DisplayName("The pom parent should have DDD layers as modules and should be named [applicationName]-[layerName]")
+    public void rule1() throws IOException, XmlPullParserException {
+        List<String> modules = readPom(POM_PARENT).getModules();
+        assertAll(() -> assertThat(modules).containsOnlyOnce(applicationName + "-" + EXPOSITION),
+                () -> assertThat(modules).containsOnlyOnce(applicationName + "-" + APPLICATION),
+                () -> assertThat(modules).containsOnlyOnce(applicationName + "-" + DOMAIN),
+                () -> assertThat(modules).containsOnlyOnce(applicationName + "-" + INFRASTRUCTURE)
+        );
+    }
+
+    // Rule 2: Chaque couche doit faire l’objet d’un livrable qui lui est propre
+    @Test
+    @DisplayName("Each layer should be represented as a single module and should have a proper pom.xml")
+    public void rule2() throws IOException, XmlPullParserException {
+        List<String> modules = readPom(POM_PARENT)
+                .getModules()
+                .stream()
+                .filter(moduleName -> moduleName.contains(EXPOSITION)
+                        || moduleName.contains(APPLICATION)
+                        || moduleName.contains(DOMAIN)
+                        || moduleName.contains(INFRASTRUCTURE))
+                .collect(Collectors.toList());
+
+        assertAll(() -> modules
+                        .stream()
+                        .map(layer -> new File(String.format("../%s/pom.xml", layer)))
+                        .forEach(pom -> {
+                                    assertThat(pom.exists()).isTrue();
+                                    assertThatCode(() -> readPom(pom.getPath())).doesNotThrowAnyException();
+                                }
+                        ),
+                () -> assertThat(modules.size()).isEqualTo(4)
+        );
+    }
+
+    //Rule 3: La nomenclature à respecter pour les espaces de nommages est la suivante :
+    // com.bnpparibas.sit.[groupeoperationnel].[nom de l’application] (minuscule, sans caractères spéciaux ni espaces)
+    @Test
+    @DisplayName("The groupId of the pom parent should be matching com.bnpparibas.sit.[operationalGroup].[applicationName]")
+    public void rule3() throws IOException, XmlPullParserException {
+        Model pomParent = readPom(POM_PARENT);
+        String groupID = pomParent.getGroupId();
+        List<String> groups = Arrays.asList("fin", "finance", "risk", "ri", "mbc", "asf", "gao", "trf", "transfo", "pact", "arc", "rh", "rhcr");
+
+        String groupRegex = groups
+                .stream()
+                .map(group -> "(" + group + ")")
+                .collect(Collectors.joining("|", "(?i)(", ")([0-9]{2})?"));
+
+        assertThat(groupID.matches("^com\\.bnpparibas\\.fit\\." + groupRegex + "\\.[A-Za-z0-9\\-]+$"))
+                .isTrue();
+    }
+
+
+    // Rule 4: Les dépendances entre les couches sont les suivantes :
+    // Domain ne dépend d’aucune autre couche.
+    // Application dépend de la couche Domain uniquement.
+    // Exposition dépend de la couche Application et par transitivité, Domain
+    // Infrastructure dépend de la couche Domain, Application et Exposition.
+    // Rule 38: Les tests unitaires ne doivent pas utiliser les implémentations de la couche Infrastructure.
+    // Rule 40: Les tests d’acceptation ne doivent pas utiliser les implémentations de la couche Infrastructure.
+    @Test
+    @DisplayName("The layers access should be layered-architecture compliant")
+    public void rule4() {
+        layeredArchitecture()
+                .layer(EXPOSITION).definedBy(EXPOSITION_PACKAGE)
+                .layer(APPLICATION).definedBy(APPLICATION_PACKAGE)
+                .layer(DOMAIN).definedBy(DOMAIN_PACKAGE)
+                .layer(INFRASTRUCTURE).definedBy(INFRASTRUCTURE_PACKAGE)
+
+                .whereLayer(EXPOSITION).mayOnlyBeAccessedByLayers(INFRASTRUCTURE)
+                .whereLayer(APPLICATION).mayOnlyBeAccessedByLayers(EXPOSITION, INFRASTRUCTURE)
+                .whereLayer(DOMAIN).mayOnlyBeAccessedByLayers(EXPOSITION, APPLICATION, INFRASTRUCTURE)
+                .whereLayer(INFRASTRUCTURE).mayNotBeAccessedByAnyLayer()
+
+                .check(allClasses);
+    }
+
+    /**************** EXPOSITION PACKAGE ****************/
+
+    // Rule 5: L’exposition d’API doit se trouver dans la couche Exposition
+    @Test
+    @DisplayName("The API entrypoints should reside in the exposition package")
+    public void rule5() {
+
+        JavaClasses controllers = allClasses
+                .that(areAnnotatedWith(RestController.class, Controller.class));
+
+        classes()
+                .should()
+                .resideInAnyPackage(EXPOSITION_PACKAGE)
+                .check(controllers);
+    }
+
+    //Rule 6: Les DTOs doivent se trouver dans la couche Exposition
+    @Test
+    @DisplayName("DTOs should only reside in the exposition package")
+    public void rule6() {
+        JavaClasses dtos = allClasses.that(areAnnotatedWith(DataTransfertObject.class));
+
+        assertThat(dtos)
+                .withFailMessage("No annotations @DDD.DataTransfertObject detected, test is useless. Please consider using commons-annotation library.")
+                .isNotEmpty();
+
+        classes()
+                .should()
+                .resideInAnyPackage(EXPOSITION_PACKAGE)
+                .check(dtos);
+    }
+
+    // Rule 7: Les adaptateurs des DTOs doivent se trouver dans la couche Exposition
+    // Rule 30: Les adaptateurs des services externes doivent se trouver dans la couche Infrastructure
+    @Test
+    @DisplayName("Adapters should only reside in exposition or in infrastructure packages")
+    public void rule7() {
+
+        JavaClasses adapters = allClasses.that(areAnnotatedWith(DesignPatterns.Adapter.class));
+
+        assertThat(adapters)
+                .withFailMessage("No annotations @DesignPatterns.Adapter detected, test is useless. Please consider using commons-annotation library.")
+                .isNotEmpty();
+
+        classes().should()
+                .resideInAnyPackage(EXPOSITION_PACKAGE, INFRASTRUCTURE_PACKAGE)
+                .check(adapters);
+    }
+
+    // Rule 8: Le nom de la couche exposition est [nom de l’application]-exposition
+    // Cf : Rule 1
+
+    // Rule 9: Les classes se trouvant dans la couche Exposition ont un espace de nommage qui suit la convention de nommage :
+    // com.bnpparibas.sit.[groupe opérationnel].[nom de l’application].exposition
+    @Test
+    @DisplayName("Exposition package should have a name matching com.bnpparibas.sit.[operationalGroup].[applicationName].exposition")
+    public void rule9() {
+        classes()
+                .should()
+                .resideInAPackage(EXPOSITION_PACKAGE)
+                .check(classesFromModule(EXPOSITION));
+    }
+
+    /**************** APPLICATION PACKAGE ****************/
+
+    // Rule 10: Les applications services doivent se trouver dans la couche Application
+    @Test
+    @DisplayName("Applications services should reside only in application package")
+    public void rule10() {
+        JavaClasses applicationServices = allClasses.that(areAnnotatedWith(DDD.ApplicationService.class));
+
+        assertThat(applicationServices)
+                .withFailMessage("No annotations @DDD.ApplicationService detected, test is useless. Please consider using commons-annotation library.")
+                .isNotEmpty();
+
+        classes()
+                .should()
+                .resideInAnyPackage(APPLICATION_PACKAGE)
+                .check(applicationServices);
+    }
+
+    // Rule 11: Un application service expose un ou plusieurs use cases appartenant à un même domaine fonctionnel.
+    // Règle fonctionnelle/sémantique, non testable
+
+    // Rule 12: Le nom de la couche Application est [nom de l’application]-application
+    // Cf: Rule 1
+
+    // Rule 13: Les classes se trouvant dans la couche Application ont un espace de nommage qui suit la convention :
+    // com.bnpparibas.sit.[groupe opérationnel].[nom de l’application].application
+    @Test
+    @DisplayName("Application package should have a name matching com.bnpparibas.sit.[operationalGroup].[applicationName].application")
+    public void rule13() {
+        classes()
+                .should()
+                .resideInAPackage(APPLICATION_PACKAGE)
+                .check(classesFromModule(APPLICATION));
+    }
+
+    // Rule 14: Les domaines fonctionnels sont regroupés en sous-espaces de la couche Application
+    // Règle fonctionnelle/sémantique, non testable
+
+    // Rule 15: Le nommage des sous espaces et des classes services de la couche Application doit permettre de comprendre l’intention métier.
+    // Règle fonctionnelle/sémantique, non testable
+
+    /**************** DOMAIN PACKAGE ****************/
+
+    // Rule 16
+    // Les patterns tactiques du DDD Java :
+    // - Entity
+    // - Value Object
+    // - Aggregate
+    // - Domain Event
+    // - Domain Service
+    // - Repository
+    // - Infrastructure Service,
+    // doivent se trouver dans la couche Domain
+    @Test
+    @DisplayName("Tactical DDD patterns should only reside in domain package")
+    public void rule16() {
+
+        JavaClasses tacticalPatterns = allClasses.that(areAnnotatedWith(
+                DDD.Entity.class,
+                DDD.ValueObject.class,
+                DDD.AggregateRoot.class,
+                DDD.DomainEvent.class,
+                DDD.DomainService.class,
+                DDD.Repository.class,
+                DDD.InfrastructureService.class)
+        );
+
+        assertThat(tacticalPatterns)
+                .withFailMessage("No annotations @DDD.Entity/ValueObject/AggregateRoot/DomainEvent/DomainService/Repository/InfrastructureService detected, test is useless. Please consider using commons-annotation library.")
+                .isNotEmpty();
+
+        classes()
+                .should()
+                .resideInAPackage(DOMAIN_PACKAGE)
+                .check(tacticalPatterns);
+    }
+
+    // Rule 17: La couche Domain ne contient pas les implémentations de Respositories et Infrastructure Services.
+    // Il ne contient que leurs interfaces
+    @Test
+    @DisplayName("Domain classes should not implement repositories or infrastructure services")
+    public void rule17() {
+        classes()
+                .that(implementsRepositoryOrInfrastructureService)
+                .should()
+                .resideOutsideOfPackage(DOMAIN_PACKAGE)
+                .check(allClasses);
+    }
+
+    // Rule 18: Le nom de la couche Domain est [nom de l’application]-domain
+    // Cf: Rule 1
+
+    // Rule 19: Les classes se trouvant dans la couche Domain ont un espace de nommage qui suit la convention :
+    // com.bnpparibas.sit.[groupe opérationnel].[nom de l’application].domain
+    @Test
+    @DisplayName("Domain package should have a name matching com.bnpparibas.sit.[operationalGroup].[applicationName].domain")
+    public void rule19() {
+        classes()
+                .should()
+                .resideInAPackage(DOMAIN_PACKAGE)
+                .check(classesFromModule(DOMAIN));
+    }
+
+    // Rule 20: Les périmètres fonctionnels (ou bounded context) sont regroupés en sous-espaces
+    // Règle fonctionnelle/sémantique, non testable
+
+    // Rule 21: Le nommage doit refléter le découpage par périmètre fonctionnel
+    // Règle fonctionnelle/sémantique, non testable
+
+    // Rule 22: Si le périmètre fonctionnels (ou bounded context) est complexe et découpable, il est alors préférable de le découper en sous-ensembles par agrégats.
+    // Règle fonctionnelle/sémantique, non testable
+
+    // Rule 23: Les dépendances entre les périmètres du domaine doivent être unidirectionnelles
+    @Test
+    @DisplayName("No cyclic dependencies between domain packages")
+    public void rule23() {
+        SlicesRuleDefinition
+                .slices()
+                .matching(DOMAIN_SLICES)
+                .should()
+                .beFreeOfCycles()
+                .check(allClasses);
+    }
+
+    // Rule 24: Les noms des packages, méthodes, attributs, liens de tous les objets du Domain exprimés dans le code devraient correspondre aux termes définit dans l’Ubiquitous Language.
+    // Règle fonctionnelle/sémantique, non testable
+
+    // Rule 25: Dans le domaine, les Entities, Value Objects et Aggrégats doivent être construits de manière intègre.
+    // Règle fonctionnelle/sémantique, non testable
+
+    // Rule 26: Dans le domaine, il ne faudrait pas mettre de setter, uniquement des méthodes permettant de donner un sens métier à la modification des valeurs.
+    @Test
+    @DisplayName("Classes inside domain package should not have setters")
+    public void rule26() {
+        all(domainClassesMethods)
+                .should(never(haveASetter))
+                .because("A class from the domain package should not have setters")
+                .check(allClasses);
+    }
+
+    // Rule 27: Dans le domaine, il ne faut pas mettre de getter sur les objets sans que ces derniers soient immutables.
+    // TODO
+
+    // Rule 28: Dans le domaine, les accès aux agrégats se font uniquement par les Entity root.
+    // TODO
+
+    /**************** INFRASTRUCTURE PACKAGE ****************/
+
+    // Rule 29: La couche Infrastructure contient les implémentations techniques des interfaces déclarées dans
+    // les trois autres couches dont les implémentations ne correspondent pas à leur responsabilité.
+    @Test
+    @DisplayName("The infrastructure package contains technical implementations declared in other packages")
+    public void rule29() {
+        classes()
+                .that(implementsADDDDomainPattern)
+                .should()
+                .resideInAPackage(INFRASTRUCTURE_PACKAGE)
+                .check(allClasses);
+    }
+
+    // Rule 30: Les adaptateurs des objets appartenant aux services externes se trouvent dans la couche Infrastructure
+
+    // Rule 31: Le nom de la couche Infrastructure est [nom de l’application]-infrastructure
+    // Cf: Rule 1
+
+    // Rule 32: Les classes se trouvant dans la couche Infarstructure ont un espace de nommage qui suit la convention :
+    // com.bnpparibas.sit.[groupe opérationnel].[nom de l’application].infrastructure
+    @Test
+    @DisplayName("Infrastructure package should have a name matching com.bnpparibas.sit.[operationalGroup].[applicationName].infrastructure")
+    public void rule31() {
+        classes()
+                .should()
+                .resideInAPackage(INFRASTRUCTURE_PACKAGE)
+                .check(classesFromModule(INFRASTRUCTURE));
+    }
+
+    // Rule 33: Les implémentations des éléments techniques doivent se regrouper sous des espaces de nommages correspondant à leurs canaux d’infrastructure
+    // Règle fonctionnelle/sémantique, non testable
+
+    // Rule 34: Chaque espace de nommage de la couche Infrastructure est découpé en sous-espace selon les périmètres fonctionnels
+    // Règle fonctionnelle/sémantique, non testable
+
+    // Rule 35: La langue utilisée dans le code devrait être l’anglais.
+    // Règle fonctionnelle/sémantique, non testable
+
+    /**************** UNIT TESTS ****************/
+
+    // Rule 36: Les tests couvrant la couche Exposition sont des tests de type unitaires.
+    @Test
+    @DisplayName("Exposition tests should not be integration tests")
+    public void rule35() {
+        classes()
+                .that()
+                .resideInAPackage(EXPOSITION_PACKAGE)
+                .should()
+                .notBeAnnotatedWith(SpringBootTest.class)
+                .check(testClasses);
+    }
+
+    // Rule 37: Les tests couvrant la couche Domain sont des tests de type unitaires.
+    @Test
+    @DisplayName("Domain tests should not be integration tests")
+    public void rule36() {
+        classes()
+                .that()
+                .resideInAPackage(DOMAIN_PACKAGE)
+                .should()
+                .notBeAnnotatedWith(SpringBootTest.class)
+                .andShould()
+                .notBeAnnotatedWith(WebMvcTest.class)
+                .check(testClasses);
+    }
+
+    // Rule 38: Les tests unitaires ne doivent pas utiliser les implémentations de la couche Infrastructure.
+    // Cf : Rule 4
+
+    // Rule 39: Les tests couvrant la complexité de la couche infrastructure sont de type tests unitaires. Les appels aux services externes (BDD, Mail etc…) doivent être bouchonnés.
+    // Règle fonctionnelle/sémantique, non testable (pas de moyen de différencier les de complexité des tests d'intégration)
+
+    /**************** ACCEPTANCE TESTS ****************/
+
+    // Rule 40: Les tests couvrant la couche Application doivent être du type test d’acceptation
+    @Test
+    @DisplayName("Application tests should be cucumber tests")
+    @Disabled("This is too restrictive, some people want to make some acceptance tests without cucumber")
+    public void rule39_cucumber() {
+        classes()
+                .that()
+                .haveSimpleNameEndingWith("Test")
+                .and()
+                .resideInAPackage(APPLICATION_PACKAGE)
+                .should()
+                .beAnnotatedWith(new DescribedPredicate<JavaAnnotation>("@RunWith(Cucumber.class)") {
+                    @Override
+                    public boolean apply(JavaAnnotation annotation) {
+                        return annotation.getRawType().isEquivalentTo(RunWith.class) &&
+                                ((JavaClass) annotation.get("value").get()).getSimpleName().equals("Cucumber");
+                    }
+                })
+                .check(testClasses);
+    }
+
+    @Test
+    @DisplayName("Application tests should not be integration tests")
+    public void rule39() {
+        classes()
+                .that()
+                .resideInAPackage(APPLICATION_PACKAGE)
+                .should()
+                .notBeAnnotatedWith(SpringBootTest.class)
+                .andShould()
+                .notBeAnnotatedWith(WebMvcTest.class)
+                .check(testClasses);
+    }
+
+    // Rule 41: Les tests d’acceptation ne doivent pas utiliser les implémentations de la couche Infrastructure.
+    // Cf : Rule 4
+
+    /**************** INTEGRATION TESTS ****************/
+
+    // Rule 42: Les tests d’intégration couvrent l’interaction entre les différents composants et systèmes tierces
+    // avec des appels de bout en bout (sans bouchon de test).
+
+    /**************** SECURITY ****************/
+
+    // Rule 43: Le Back ne doit accepter la requête que si le front-end est reconnu.
+    @Test
+    @DisplayName("The backend should have a JWT decryption mechanism")
+    public void rule42() throws IOException, XmlPullParserException {
+        List<Dependency> dependencies = readPom(POM_PARENT).getDependencies();
+        assertThat(dependencies.stream().map(Dependency::getArtifactId))
+                .as("check if jafar-backend is a dependency in parent pom")
+                .contains("jafar-backend");
+    }
+
+    // Rule 44: L’application doit se prémunir d’injection de code SQL. Le moyen habituel est l’utilisation de prepare statements.
+
+    // Rule 45: L’Application doit être indépendante du choix du serveur applicatif qui l’héberge
+    @Test
+    @DisplayName("The app must be independent from the choice of the applicative server which is hosting it")
+    public void rule44(){
+        List<JavaClass> classesWithMainMethod = getJavaClassesWithMainMethod(allClasses);
+
+        assertThat(classesWithMainMethod.size())
+                .withFailMessage("You should only have one main method in your project. You have :")
+                .isEqualTo(1);
+
+        assertThat(
+                classesWithMainMethod.get(0)
+                        .tryGetAnnotationOfType(SpringBootApplication.class)
+                        .isPresent())
+                .withFailMessage("You should have a @SpringBootApplication in your main class")
+                .isTrue();
+    }
+
+    // Rule 46: Toutes les configurations de l’application doivent être externalisées via des fichiers de configuration
+    // Cf: Rule 44
+
+    /**************** GENERAL CODING RULES ****************/
+
+    // Pas de System.out
+    @Test
+    @DisplayName("No standard stream access")
+    public void noStreamAccess() {
+        noClasses()
+                .should(GeneralCodingRules.ACCESS_STANDARD_STREAMS)
+                .check(allClasses);
+    }
+
+    // Pas de champs publique qui ne soit pas static final
+    @Test
+    @DisplayName("Classes have no public field excepted constants")
+    public void noPublicStaticFinal() {
+        all(fields)
+                .that(not(have(modifier(FINAL))
+                        .and(modifier(STATIC))))
+                .should(shouldNotBePublic)
+                .check(allClasses);
+
+    }
+
+    @Test
+    @DisplayName("Packages should not contains more than "+MAX_CLASSES_ALLOWED+" classes")
+    public void classCountInPackage() {
+        Iterable<JavaClass> iterable = () -> allClasses.iterator();
+        Map<String, Integer> packageCount = StreamSupport.stream(iterable.spliterator(), false)
+                .map(javaClass -> new SimpleEntry<>(javaClass.getPackage().getName(), 1))
+                .collect(Collectors.toMap(SimpleEntry::getKey, SimpleEntry::getValue, Integer::sum));
+
+        List<Executable> assertions = new ArrayList<>();
+        packageCount.forEach((key, value) -> assertions.add(() -> assertThat(value)
+                .withFailMessage("Too many classes in package <%s>, found <%s> but maximum allowed is <%s>. Please consider splitting them in use-case divided sub-packages.", key, value, MAX_CLASSES_ALLOWED)
+                .isLessThanOrEqualTo(MAX_CLASSES_ALLOWED)
+        ));
+        assertAll(assertions);
+
+    }
+
+
+}
