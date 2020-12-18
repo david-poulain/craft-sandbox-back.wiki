@@ -1,0 +1,179 @@
+package com.bnpparibas.fit.pact.bookstore.archtest;
+
+import com.bnpparibas.sit.pact.annotations.ddd.DDD;
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.*;
+import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.lang.*;
+import org.apache.maven.model.Model;
+import org.apache.maven.model.io.xpp3.MavenXpp3Reader;
+import org.assertj.core.api.Assertions;
+import org.codehaus.plexus.util.xml.pull.XmlPullParserException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.*;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import static com.tngtech.archunit.core.domain.JavaModifier.PUBLIC;
+
+class STABackCompliancyUtils {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(STABackCompliancyUtils.class);
+
+    static final String POM_PARENT = "../pom.xml";
+
+    static final String EXPOSITION = "exposition";
+    static final String APPLICATION = "application";
+    static final String DOMAIN = "domain";
+    static final String INFRASTRUCTURE = "infrastructure";
+
+    static final String EXPOSITION_PACKAGE = ".." + EXPOSITION + "..";
+    static final String APPLICATION_PACKAGE = ".." + APPLICATION + "..";
+    static final String DOMAIN_PACKAGE = ".." + DOMAIN + "..";
+    static final String INFRASTRUCTURE_PACKAGE = ".." + INFRASTRUCTURE + "..";
+
+    static final String DOMAIN_SLICES = ".." + DOMAIN + ".(**)";
+
+    private static final Pattern MAVEN_PATTERN = Pattern.compile(".*/target/test-classes/.*");
+    private static final Pattern GRADLE_PATTERN = Pattern.compile(".*/build/classes/([^/]+/)?test/.*");
+    private static final Pattern INTELLIJ_PATTERN = Pattern.compile(".*/out/test/classes/.*");
+    static final Set<Pattern> TEST_PATTERNS;
+
+    static {
+        TEST_PATTERNS = Stream.of(MAVEN_PATTERN, GRADLE_PATTERN, INTELLIJ_PATTERN).collect(Collectors.toSet());
+    }
+
+    static List<JavaClass> getJavaClassesWithMainMethod(JavaClasses allClasses) {
+        List<JavaClass> classesWithMainMethod = new ArrayList<>();
+        for (JavaClass classe : allClasses) { //Stream isn't always the best option...
+            if (classe.tryGetMethod("main", String[].class).isPresent()) {
+                classesWithMainMethod.add(classe);
+            }
+        }
+        return classesWithMainMethod;
+    }
+
+    static JavaClasses classesFromModule(String module) {
+        Path path = Paths
+                .get(System.getProperty("user.dir"))
+                .getParent()
+                .resolve(module)
+                .toAbsolutePath();
+
+        return new ClassFileImporter()
+                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                .importPath(path);
+    }
+
+    static Model readPom(String pomPath) throws IOException, XmlPullParserException {
+        try (BufferedReader in = new BufferedReader(Files.newBufferedReader(Paths.get(pomPath), StandardCharsets.UTF_8))) {
+            MavenXpp3Reader reader = new MavenXpp3Reader();
+            return reader.read(in);
+        } catch (NoSuchFileException e) {
+            LOGGER.warn("Parent pom not found, tests should be launched from the package module as a working directory");
+            throw e;
+        }
+    }
+
+    static final DescribedPredicate<JavaClass> implementsRepositoryOrInfrastructureService =
+            new DescribedPredicate<JavaClass>("are implementing DDD patterns 'Repository' or 'InfrastructureService'") {
+                @Override
+                public boolean apply(JavaClass javaClass) {
+                    return javaClass.getInterfaces().stream()
+                            .anyMatch(javaInterface ->
+                                    javaInterface.isAnnotatedWith(DDD.Repository.class) || javaInterface.isAnnotatedWith(DDD.InfrastructureService.class));
+                }
+            };
+
+    static final DescribedPredicate<JavaClass> areAnnotatedWith(Class... classes) {
+        return new DescribedPredicate<JavaClass>("are annotated with " + Arrays.toString(classes)) {
+            @Override
+            public boolean apply(JavaClass javaClass) {
+                boolean isAnnotatedWithOneOfAnnotations = false;
+                for (Class annotationClass : classes) {
+                    isAnnotatedWithOneOfAnnotations |= javaClass.isAnnotatedWith(annotationClass);
+                }
+                return isAnnotatedWithOneOfAnnotations;
+            }
+        };
+    }
+
+    static final DescribedPredicate<JavaClass> implementsADDDDomainPattern
+            = new DescribedPredicate<JavaClass>("are implementing DDD patterns such as Repository, Infrastructure Service)") {
+        @Override
+        public boolean apply(JavaClass javaClass) {
+            return javaClass.getInterfaces().stream()
+                    .anyMatch(javaInterface ->
+                            javaInterface.isAnnotatedWith(DDD.Repository.class) ||
+                                    javaInterface.isAnnotatedWith(DDD.InfrastructureService.class));
+        }
+    };
+
+    //Transforme les classes en un ensemble de méthodes
+    static final ClassesTransformer<JavaMethod> domainClassesMethods =
+            new AbstractClassesTransformer<JavaMethod>("methods from domain package") {
+                @Override
+                public Iterable<JavaMethod> doTransform(JavaClasses javaClasses) {
+                    Set<JavaMethod> result = new HashSet<>();
+                    javaClasses.forEach(javaClass -> {
+                        if (javaClass.getPackage().getName().contains(DOMAIN)) {
+                            result.addAll(javaClass.getMethods());
+                        }
+                    });
+                    return result;
+                }
+            };
+
+    static final ArchCondition<JavaMethod> haveASetter =
+            new ArchCondition<JavaMethod>("immutable class field should not be set!") {
+                @Override
+                public void check(JavaMethod javaMethod, ConditionEvents events) {
+                    boolean condition = javaMethod.getRawReturnType().isEquivalentTo(void.class)
+                            &&
+                            javaMethod.getModifiers().stream()
+                                    .anyMatch(javaModifier -> javaModifier != JavaModifier.PRIVATE)
+                            &&
+                            javaMethod.getFieldAccesses().size() == 1
+                            &&
+                            javaMethod.getFieldAccesses().stream()
+                                    .anyMatch(javaFieldAccess -> javaFieldAccess.getAccessType() == JavaFieldAccess.AccessType.SET)
+                            &&
+                            javaMethod.getName().toLowerCase().startsWith("set")
+                            &&
+                            javaMethod.getRawParameterTypes().size() == 1;
+
+
+                    String message = "Method <" + javaMethod.getName() + "> in Class <" + javaMethod.getOwner().getName() + "> should not exist in domain package";
+                    events.add(new SimpleConditionEvent(javaMethod, condition, message));
+                }
+            };
+
+    static final ClassesTransformer<JavaField> fields = new AbstractClassesTransformer<JavaField>("All fields of all classes") {
+        @Override
+        public Iterable<JavaField> doTransform(JavaClasses javaClasses) {
+            Set<JavaField> fields = new HashSet<>();
+            for (JavaClass cl : javaClasses) {
+                fields.addAll(cl.getAllFields());
+            }
+            return fields;
+        }
+    };
+
+    static final ArchCondition<JavaField> shouldNotBePublic = new ArchCondition<JavaField>("not have PUBLIC modifier") {
+        @Override
+        public void check(JavaField javaField, ConditionEvents conditionEvents) {
+            Assertions.assertThat(javaField.getModifiers()).doesNotContain(PUBLIC);
+        }
+    };
+}
